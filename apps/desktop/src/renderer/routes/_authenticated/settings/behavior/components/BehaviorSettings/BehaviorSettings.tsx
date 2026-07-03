@@ -9,11 +9,19 @@ import {
 } from "@superset/ui/select";
 import { Switch } from "@superset/ui/switch";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import type { ClaudeUsageMode } from "shared/constants";
 import {
 	isItemVisible,
 	SETTING_ITEM_ID,
 	type SettingItemId,
 } from "../../../utils/settings-search";
+
+const CLAUDE_USAGE_MODE_LABELS: Record<ClaudeUsageMode, string> = {
+	session: "Session only",
+	weekly: "Weekly only",
+	both: "Session & weekly",
+	everything: "Everything",
+};
 
 interface BehaviorSettingsProps {
 	visibleItems?: SettingItemId[] | null;
@@ -34,6 +42,18 @@ export function BehaviorSettings({ visibleItems }: BehaviorSettingsProps) {
 	);
 	const showOpenLinksInApp = isItemVisible(
 		SETTING_ITEM_ID.BEHAVIOR_OPEN_LINKS_IN_APP,
+		visibleItems,
+	);
+	const showClaudeUsageItem = isItemVisible(
+		SETTING_ITEM_ID.BEHAVIOR_CLAUDE_USAGE,
+		visibleItems,
+	);
+	const showClaudeUsageModeItem = isItemVisible(
+		SETTING_ITEM_ID.BEHAVIOR_CLAUDE_USAGE_MODE,
+		visibleItems,
+	);
+	const showClaudeUsageAnalyticsItem = isItemVisible(
+		SETTING_ITEM_ID.BEHAVIOR_CLAUDE_USAGE_ANALYTICS,
 		visibleItems,
 	);
 
@@ -125,6 +145,73 @@ export function BehaviorSettings({ visibleItems }: BehaviorSettingsProps) {
 		},
 	);
 
+	const { data: claudeUsageEnabled, isLoading: isClaudeUsageLoading } =
+		electronTrpc.settings.getShowClaudeUsage.useQuery();
+	const setShowClaudeUsage =
+		electronTrpc.settings.setShowClaudeUsage.useMutation({
+			onMutate: async ({ enabled }) => {
+				await utils.settings.getShowClaudeUsage.cancel();
+				const previous = utils.settings.getShowClaudeUsage.getData();
+				utils.settings.getShowClaudeUsage.setData(undefined, enabled);
+				return { previous };
+			},
+			onError: (_err, _vars, context) => {
+				if (context?.previous !== undefined) {
+					utils.settings.getShowClaudeUsage.setData(undefined, context.previous);
+				}
+			},
+			onSettled: () => {
+				utils.settings.getShowClaudeUsage.invalidate();
+			},
+		});
+
+	const { data: claudeUsageMode, isLoading: isClaudeUsageModeLoading } =
+		electronTrpc.settings.getClaudeUsageMode.useQuery();
+	const setClaudeUsageMode =
+		electronTrpc.settings.setClaudeUsageMode.useMutation({
+			onMutate: async ({ mode }) => {
+				await utils.settings.getClaudeUsageMode.cancel();
+				const previous = utils.settings.getClaudeUsageMode.getData();
+				utils.settings.getClaudeUsageMode.setData(undefined, mode);
+				return { previous };
+			},
+			onError: (_err, _vars, context) => {
+				if (context?.previous !== undefined) {
+					utils.settings.getClaudeUsageMode.setData(undefined, context.previous);
+				}
+			},
+			onSettled: () => {
+				utils.settings.getClaudeUsageMode.invalidate();
+			},
+		});
+
+	const {
+		data: claudeUsageShowAnalytics,
+		isLoading: isClaudeUsageAnalyticsLoading,
+	} = electronTrpc.settings.getClaudeUsageShowAnalytics.useQuery();
+	const setClaudeUsageShowAnalytics =
+		electronTrpc.settings.setClaudeUsageShowAnalytics.useMutation({
+			onMutate: async ({ enabled }) => {
+				await utils.settings.getClaudeUsageShowAnalytics.cancel();
+				const previous = utils.settings.getClaudeUsageShowAnalytics.getData();
+				utils.settings.getClaudeUsageShowAnalytics.setData(undefined, enabled);
+				return { previous };
+			},
+			onError: (_err, _vars, context) => {
+				if (context?.previous !== undefined) {
+					utils.settings.getClaudeUsageShowAnalytics.setData(
+						undefined,
+						context.previous,
+					);
+				}
+			},
+			onSettled: () => {
+				utils.settings.getClaudeUsageShowAnalytics.invalidate();
+			},
+		});
+
+	const isClaudeUsageOn = claudeUsageEnabled ?? false;
+
 	return (
 		<div className="p-6 max-w-4xl w-full">
 			<div className="mb-8">
@@ -198,6 +285,93 @@ export function BehaviorSettings({ visibleItems }: BehaviorSettingsProps) {
 							}
 							disabled={
 								isResourceMonitorLoading || setShowResourceMonitor.isPending
+							}
+						/>
+					</div>
+				)}
+
+				{showClaudeUsageItem && (
+					<div className="flex items-center justify-between">
+						<div className="space-y-0.5">
+							<Label htmlFor="claude-usage" className="text-sm font-medium">
+								Claude usage limits
+							</Label>
+							<p className="text-xs text-muted-foreground">
+								Show your Claude session and weekly limits in the top bar
+							</p>
+						</div>
+						<Switch
+							id="claude-usage"
+							checked={isClaudeUsageOn}
+							onCheckedChange={(enabled) =>
+								setShowClaudeUsage.mutate({ enabled })
+							}
+							disabled={isClaudeUsageLoading || setShowClaudeUsage.isPending}
+						/>
+					</div>
+				)}
+
+				{showClaudeUsageModeItem && isClaudeUsageOn && (
+					<div className="flex items-center justify-between pl-4">
+						<div className="space-y-0.5">
+							<Label className="text-sm font-medium">What to show</Label>
+							<p className="text-xs text-muted-foreground">
+								Which limits appear in the pill and dropdown
+							</p>
+						</div>
+						<Select
+							value={claudeUsageMode ?? "both"}
+							onValueChange={(value) =>
+								setClaudeUsageMode.mutate({ mode: value as ClaudeUsageMode })
+							}
+							disabled={
+								isClaudeUsageModeLoading || setClaudeUsageMode.isPending
+							}
+						>
+							<SelectTrigger className="w-[180px]">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="session">
+									{CLAUDE_USAGE_MODE_LABELS.session}
+								</SelectItem>
+								<SelectItem value="weekly">
+									{CLAUDE_USAGE_MODE_LABELS.weekly}
+								</SelectItem>
+								<SelectItem value="both">
+									{CLAUDE_USAGE_MODE_LABELS.both}
+								</SelectItem>
+								<SelectItem value="everything">
+									{CLAUDE_USAGE_MODE_LABELS.everything}
+								</SelectItem>
+							</SelectContent>
+						</Select>
+					</div>
+				)}
+
+				{showClaudeUsageAnalyticsItem && isClaudeUsageOn && (
+					<div className="flex items-center justify-between pl-4">
+						<div className="space-y-0.5">
+							<Label
+								htmlFor="claude-usage-analytics"
+								className="text-sm font-medium"
+							>
+								Show spend &amp; usage trend
+							</Label>
+							<p className="text-xs text-muted-foreground">
+								Add estimated spend, a sparkline and model split from local
+								Claude logs
+							</p>
+						</div>
+						<Switch
+							id="claude-usage-analytics"
+							checked={claudeUsageShowAnalytics ?? false}
+							onCheckedChange={(enabled) =>
+								setClaudeUsageShowAnalytics.mutate({ enabled })
+							}
+							disabled={
+								isClaudeUsageAnalyticsLoading ||
+								setClaudeUsageShowAnalytics.isPending
 							}
 						/>
 					</div>

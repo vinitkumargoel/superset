@@ -9,6 +9,7 @@ import { createCacheRouter } from "./cache";
 import { createChangesRouter } from "./changes";
 import { createChatRuntimeServiceRouter } from "./chat-runtime-service";
 import { createChatServiceRouter } from "./chat-service";
+import { createClaudeUsageRouter } from "./claude-usage";
 import { createConfigRouter } from "./config";
 import { createDeviceRouter } from "./device";
 import { createExternalRouter } from "./external";
@@ -34,6 +35,7 @@ export const createAppRouter = (getWindow: () => BrowserWindow | null) => {
 	return router({
 		chatRuntimeService: createChatRuntimeServiceRouter(),
 		chatService: createChatServiceRouter(),
+		claudeUsage: createClaudeUsageRouter(),
 		analytics: createAnalyticsRouter(),
 		browser: createBrowserRouter(),
 		browserHistory: createBrowserHistoryRouter(),

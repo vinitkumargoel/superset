@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cloud Usage Limits — Implementation Plan</title>
+<style>
+  :root{
+    --bg:#0b0d10; --panel:#14171c; --panel-2:#1a1e25; --border:#252b34;
+    --text:#e7ebf0; --muted:#9aa4b2; --faint:#6b7482;
+    --accent:#DE7356; /* Claude brand */
+    --superset:#7c9cff;
+    --ok:#a3e635; --warn:#f59e0b; --danger:#ef4444;
+    --code-bg:#0e1116; --radius:14px;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;
+  }
+  @media (prefers-color-scheme: light){
+    :root{
+      --bg:#f6f7f9; --panel:#ffffff; --panel-2:#f0f2f5; --border:#e2e6ec;
+      --text:#12151a; --muted:#5a6472; --faint:#8a94a2; --code-bg:#f2f4f7;
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.6;font-size:15px}
+  .wrap{max-width:1080px;margin:0 auto;padding:48px 28px 120px}
+  h1{font-size:34px;line-height:1.15;margin:0 0 6px;letter-spacing:-0.02em}
+  h2{font-size:23px;margin:52px 0 14px;letter-spacing:-0.01em;padding-bottom:10px;border-bottom:1px solid var(--border)}
+  h3{font-size:17px;margin:28px 0 8px}
+  p{margin:10px 0}
+  a{color:var(--superset);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{font-family:var(--mono);font-size:.86em;background:var(--code-bg);padding:2px 6px;border-radius:6px;border:1px solid var(--border)}
+  pre{background:var(--code-bg);border:1px solid var(--border);border-radius:12px;padding:16px 18px;overflow:auto;font-family:var(--mono);font-size:12.5px;line-height:1.55}
+  pre code{background:none;border:none;padding:0}
+  .lead{color:var(--muted);font-size:17px;max-width:72ch}
+  .grid{display:grid;gap:16px}
+  .cols-2{grid-template-columns:1fr 1fr}
+  .cols-3{grid-template-columns:1fr 1fr 1fr}
+  @media (max-width:820px){.cols-2,.cols-3{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px}
+  .card h3{margin-top:0}
+  .verdict{display:flex;gap:14px;align-items:center;background:linear-gradient(180deg,var(--panel),var(--panel-2));border:1px solid var(--border);border-left:4px solid var(--ok);border-radius:var(--radius);padding:18px 22px;margin:22px 0}
+  .verdict .big{font-size:15px}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px}
+  .pill.ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+  .pill.warn{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn)}
+  .pill.info{background:color-mix(in srgb,var(--superset) 18%,transparent);color:var(--superset)}
+  .pill.small{font-size:11px;padding:2px 8px}
+  table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13.5px}
+  th,td{border:1px solid var(--border);padding:9px 12px;text-align:left;vertical-align:top}
+  th{background:var(--panel-2);font-weight:600}
+  td code{white-space:nowrap}
+  .muted{color:var(--muted)}
+  .faint{color:var(--faint)}
+  .kicker{text-transform:uppercase;letter-spacing:.14em;font-size:11.5px;font-weight:700;color:var(--accent);margin-bottom:6px}
+  ul,ol{margin:10px 0;padding-left:22px}
+  li{margin:5px 0}
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0;font-size:13px}
+  .flow .box{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-family:var(--mono);font-size:12px}
+  .flow .arr{color:var(--faint)}
+  .note{background:color-mix(in srgb,var(--warn) 8%,transparent);border:1px solid color-mix(in srgb,var(--warn) 40%,var(--border));border-radius:10px;padding:12px 16px;margin:14px 0;font-size:13.5px}
+  .good{background:color-mix(in srgb,var(--ok) 8%,transparent);border:1px solid color-mix(in srgb,var(--ok) 35%,var(--border));border-radius:10px;padding:12px 16px;margin:14px 0;font-size:13.5px}
+  .toc{columns:2;column-gap:32px;font-size:14px}
+  @media(max-width:820px){.toc{columns:1}}
+  .toc a{display:block;padding:3px 0}
+  hr{border:none;border-top:1px solid var(--border);margin:40px 0}
+  .small{font-size:12.5px}
+
+  /* ===== MOCKUP shell ===== */
+  .stage{background:
+      radial-gradient(1200px 400px at 50% -10%, color-mix(in srgb,var(--superset) 10%,transparent), transparent),
+      var(--panel-2);
+    border:1px solid var(--border);border-radius:16px;padding:26px;margin:16px 0}
+  .stage .cap{font-size:12.5px;color:var(--faint);text-align:center;margin-top:14px;max-width:60ch;margin-left:auto;margin-right:auto}
+  .stage.row2{display:grid;grid-template-columns:1fr 1fr;gap:26px;align-items:start}
+  @media(max-width:820px){.stage.row2{grid-template-columns:1fr}}
+
+  /* top bar */
+  .topbar{height:48px;border-radius:10px;border:1px solid var(--border);
+    background:color-mix(in srgb,var(--panel) 80%, #808a99 8%);
+    display:flex;align-items:center;justify-content:space-between;padding:0 12px 0 14px;gap:10px;
+    box-shadow:0 1px 0 rgba(0,0,0,.15)}
+  .tb-left,.tb-right{display:flex;align-items:center;gap:10px}
+  .tb-ico{width:18px;height:18px;border-radius:5px;border:1px solid var(--border);display:inline-block;opacity:.6}
+  .dots{display:flex;gap:6px;margin-right:6px}
+  .dots i{width:11px;height:11px;border-radius:50%;display:inline-block}
+  .dots i:nth-child(1){background:#ff5f57}.dots i:nth-child(2){background:#febc2e}.dots i:nth-child(3){background:#28c840}
+  .tb-btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--border);background:var(--panel);font-size:12.5px;color:var(--text);font-weight:500}
+  .tb-btn .chev{color:var(--faint);font-size:10px}
+  .avatar{width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,var(--superset),#c084fc)}
+
+  /* NEW usage pill */
+  .usage-pill{position:relative;display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 9px 0 8px;border-radius:8px;
+    border:1px solid color-mix(in srgb,var(--accent) 45%,var(--border));
+    background:color-mix(in srgb,var(--accent) 12%,var(--panel));font-size:12px;font-weight:600;color:var(--text);cursor:pointer}
+  .usage-pill.hl{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 28%,transparent)}
+  .ring{width:15px;height:15px;border-radius:50%;
+    background:conic-gradient(var(--accent) 0 51%, color-mix(in srgb,var(--accent) 22%,transparent) 51% 100%);
+    -webkit-mask:radial-gradient(circle 4px at center, transparent 98%, #000 100%);
+    mask:radial-gradient(circle 4px at center, transparent 98%, #000 100%)}
+  .callout{position:absolute;top:-10px;right:-8px;transform:translateY(-100%);white-space:nowrap;background:var(--accent);color:#fff;font-size:11px;font-weight:700;padding:4px 9px;border-radius:7px}
+  .callout:after{content:"";position:absolute;bottom:-5px;right:22px;width:10px;height:10px;background:var(--accent);transform:rotate(45deg)}
+
+  /* ===== reimagined COMPACT dropdown ===== */
+  .panel-wrap{display:flex;justify-content:flex-end;margin-top:12px}
+  .cpanel{width:280px;background:var(--panel);border:1px solid var(--border);border-radius:12px;
+    box-shadow:0 18px 50px rgba(0,0,0,.45);overflow:hidden;font-size:12.5px}
+  .cpanel .pad{padding:12px 13px}
+  .chead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:11px}
+  .chead .brand{display:flex;align-items:center;gap:7px;font-weight:700;font-size:13px}
+  .bdot{width:9px;height:9px;border-radius:50%;background:var(--accent)}
+  .chead .right{display:flex;align-items:center;gap:7px}
+  .plan-chip{font-size:11px;font-weight:700;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--border));border-radius:7px;padding:2px 8px;color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+  .gear{width:16px;height:16px;opacity:.5}
+  /* limit row: dense, one block */
+  .lrow{margin:9px 0}
+  .lrow .top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:5px}
+  .lrow .lbl{display:flex;align-items:center;gap:6px;font-weight:600;font-size:12.5px}
+  .sdot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+  .sdot.amber{background:var(--warn)} .sdot.red{background:var(--danger)}
+  .lrow .rst{font-size:11.5px;color:var(--faint);font-variant-numeric:tabular-nums}
+  .meter{position:relative;height:8px;border-radius:999px;background:var(--panel-2);border:1px solid var(--border);overflow:hidden}
+  .meter > i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent),#e89a82)}
+  .meter.calm > i{background:linear-gradient(90deg,#8aa0b8,#aeb9c7)}
+  .lrow .pct{font-size:11px;color:var(--muted);margin-top:3px}
+  .cdiv{height:1px;background:var(--border);margin:11px 0}
+  /* compact analytics */
+  .stat{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .stat .l{color:var(--muted)} .stat .v{font-weight:600;font-variant-numeric:tabular-nums}
+  .spark{display:flex;align-items:flex-end;gap:1.5px;height:22px;flex:0 0 84px}
+  .spark i{flex:1;background:var(--accent);opacity:.85;border-radius:1px;min-height:2px}
+  /* one stacked model bar + legend (replaces 5 rows) */
+  .mbar{display:flex;height:9px;border-radius:999px;overflow:hidden;margin:9px 0 7px;border:1px solid var(--border)}
+  .mbar span{display:block;height:100%}
+  .mlegend{display:flex;flex-wrap:wrap;gap:8px 12px;font-size:11px;color:var(--muted)}
+  .mlegend span{display:inline-flex;align-items:center;gap:5px}
+  .msw{width:8px;height:8px;border-radius:2px;display:inline-block}
+  .cfoot{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--faint);border-top:1px solid var(--border);padding:8px 13px;background:var(--panel-2)}
+  .cfoot a{color:var(--faint)}
+
+  /* ===== settings mockup ===== */
+  .sset{width:520px;max-width:100%;background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+  .srow{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:15px 18px;border-bottom:1px solid var(--border)}
+  .srow:last-child{border-bottom:none}
+  .srow .info h4{margin:0 0 3px;font-size:14px}
+  .srow .info p{margin:0;font-size:12.5px;color:var(--muted)}
+  .switch{flex:0 0 auto;width:40px;height:23px;border-radius:999px;background:var(--accent);position:relative;box-shadow:inset 0 0 0 1px color-mix(in srgb,#000 10%,transparent)}
+  .switch:after{content:"";position:absolute;top:2px;left:19px;width:19px;height:19px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+  .switch.off{background:var(--panel-2);border:1px solid var(--border)}
+  .switch.off:after{left:2px}
+  .sub{background:var(--panel-2)}
+  .seg{display:inline-flex;border:1px solid var(--border);border-radius:9px;overflow:hidden;background:var(--panel)}
+  .seg button{border:none;background:none;color:var(--muted);font:inherit;font-size:12px;font-weight:600;padding:7px 12px;cursor:pointer;border-right:1px solid var(--border)}
+  .seg button:last-child{border-right:none}
+  .seg button.on{background:color-mix(in srgb,var(--accent) 16%,var(--panel));color:var(--accent)}
+  .chk{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text)}
+  .box{width:16px;height:16px;border-radius:5px;border:1px solid var(--border);background:var(--panel);display:inline-grid;place-items:center}
+  .box.on{background:var(--accent);border-color:var(--accent)}
+  .box.on:after{content:"✓";color:#fff;font-size:11px;font-weight:800}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:10px}
+  .legend span{display:inline-flex;align-items:center;gap:7px}
+  .sw{width:12px;height:12px;border-radius:3px;display:inline-block}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="kicker">Superset Desktop · Feasibility &amp; Implementation Study</div>
+  <h1>Cloud Usage Limits in the Top Bar</h1>
+  <p class="lead">An <b>opt‑in</b>, configurable indicator in the Superset top bar (left of <b>Open</b>) showing your Claude subscription limits — 5‑hour session &amp; weekly windows, reset countdowns, and (optionally) spend/token analytics. You enable it from <b>Settings</b>, pick a <b>preset</b> for what to show, and can switch it off anytime. Reverse‑engineered from the installed <code>OpenUsage 0.6.28</code> plugin; the dropdown is a <b>fresh, compact redesign</b>, not a clone.</p>
+
+  <div class="verdict">
+    <span class="pill ok">✓ FEASIBLE</span>
+    <div class="big"><b>Highly feasible, low‑risk, non‑destructive.</b> The data source is known, Superset already reads Claude OAuth credentials, the top‑bar slot &amp; a matching enable‑toggle pattern (<code>getShowResourceMonitor</code>) already exist, and the whole thing is <b>additive</b> with <b>no new dependencies</b>. Effort: ~1 day core (limits + settings) + ~0.5–1 day analytics.</div>
+  </div>
+
+  <h2>Contents</h2>
+  <div class="toc">
+    <a href="#what">1. What we're building</a>
+    <a href="#settings">2. Settings &amp; presets (opt‑in)</a>
+    <a href="#mock">3. UI mockups (bar · dropdown · settings)</a>
+    <a href="#how-ou">4. How the data is fetched (reverse‑engineered)</a>
+    <a href="#api">5. The exact API &amp; data shape</a>
+    <a href="#have">6. What Superset already has</a>
+    <a href="#arch">7. Architecture</a>
+    <a href="#files">8. File‑by‑file change list</a>
+    <a href="#phases">9. Phasing &amp; effort</a>
+    <a href="#nondestruct">10. Non‑destructive guarantees</a>
+    <a href="#risks">11. Risks &amp; mitigations</a>
+    <a href="#open">12. Open questions</a>
+  </div>
+
+  <h2 id="what">1. What we're building</h2>
+  <p>A new top‑bar component — <code>ClaudeUsage</code> — inserted into the right cluster of <code>TopBar.tsx</code>, immediately <b>before</b> the <b>Open</b> button. It only appears when you've enabled it in Settings and you're signed into Claude. Collapsed it's a compact pill (usage ring + "%"); clicking opens a small dropdown whose <b>contents adapt to your chosen preset</b>.</p>
+  <div class="grid cols-2">
+    <div class="card">
+      <h3>Authoritative limits <span class="pill info small">live API</span></h3>
+      <ul class="small">
+        <li><b>Session</b> — rolling <b>5‑hour</b> window: % used + "Resets in 4h 44m"</li>
+        <li><b>Weekly</b> — 7‑day window: % used + reset time</li>
+        <li><b>Sonnet</b> / <b>Claude Design</b> weekly sub‑limits &amp; <b>Extra‑usage</b> credits (only in the "Everything" preset)</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Local analytics <span class="pill warn small">estimated · optional</span></h3>
+      <ul class="small">
+        <li><b>Today / 30 days</b> — $ spend &amp; tokens (dense one‑liners)</li>
+        <li><b>Usage sparkline</b> + a single <b>stacked model bar</b> (reimagined from OpenUsage's 5 rows)</li>
+        <li class="faint">From <code>~/.claude/projects/**/*.jsonl</code> priced at API rates. Toggled by a checkbox — off by default.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="note"><b>Terminology.</b> Claude has no "hourly" limit — the short window that "resets in 4h 44m" is a rolling <b>5‑hour session</b> window; the long one is a <b>7‑day weekly</b> window.</div>
+
+  <h2 id="settings">2. Settings &amp; presets (opt‑in)</h2>
+  <p>The feature is <b>off by default</b> and lives under <b>Settings → Behavior</b> (right next to the existing "Show resource monitor" toggle it's modelled on). Two controls:</p>
+  <table>
+    <tr><th>Control</th><th>Type</th><th>Values</th><th>Persisted as</th></tr>
+    <tr><td><b>Enable Claude usage</b></td><td>Switch</td><td>on / off — off hides the pill entirely</td><td><code>showClaudeUsage: boolean</code></td></tr>
+    <tr><td><b>What to show</b></td><td>Segmented / radio</td><td><code>session</code> · <code>weekly</code> · <code>both</code> (default) · <code>everything</code></td><td><code>claudeUsageMode: enum</code></td></tr>
+    <tr><td><b>Show spend &amp; usage trend</b></td><td>Checkbox</td><td>adds the analytics block (Source B)</td><td><code>claudeUsageShowAnalytics: boolean</code></td></tr>
+  </table>
+
+  <h3>What each preset renders</h3>
+  <table>
+    <tr><th>Preset</th><th>Dropdown shows</th><th>Pill shows</th></tr>
+    <tr><td><code>session</code></td><td>Session row only</td><td>Session % ring</td></tr>
+    <tr><td><code>weekly</code></td><td>Weekly row only</td><td>Weekly % ring</td></tr>
+    <tr><td><code>both</code> <span class="pill small">default</span></td><td>Session + Weekly rows</td><td>Worst‑case of the two</td></tr>
+    <tr><td><code>everything</code></td><td>Session + Weekly + Sonnet + Claude Design + Extra‑usage (whichever the API returns)</td><td>Worst‑case of all</td></tr>
+  </table>
+  <p class="small muted">The preset only filters <b>display</b> — one API call returns all fields, so switching presets is instant and costs nothing extra. Analytics is an independent checkbox on top of any preset.</p>
+
+  <h2 id="mock">3. UI mockups</h2>
+  <p class="muted">Rendered below (not images) so spacing/state/placement are exact. The dropdown is a <b>new compact design</b> (~280px wide vs OpenUsage's taller panel): dense limit rows, day stats collapsed to one‑liners, and the 5 model rows replaced by a single stacked bar + legend.</p>
+
+  <div class="kicker" style="margin-top:22px">Mockup A — collapsed pill (hidden until enabled)</div>
+  <div class="stage">
+    <div class="topbar">
+      <div class="tb-left"><div class="dots"><i></i><i></i><i></i></div><span class="tb-ico"></span><span class="tb-ico"></span></div>
+      <div class="tb-right">
+        <span class="tb-ico" title="CPU/memory"></span>
+        <span class="usage-pill hl" title="Claude usage — click to expand">
+          <span class="callout">NEW — click to expand</span>
+          <span class="ring"></span><span>49%</span>
+        </span>
+        <span class="tb-btn">Open <span class="chev">▾</span></span>
+        <span class="avatar"></span>
+      </div>
+    </div>
+    <div class="cap">Compact ring + worst‑case "% used". Turns amber ≥80% / red ≥95%. Sits between resource stats and <b>Open</b>. Absent entirely when the feature is off or you're signed out.</div>
+  </div>
+
+  <div class="kicker" style="margin-top:26px">Mockup B — reimagined compact dropdown &nbsp;<span class="pill info small">preset: everything + analytics</span></div>
+  <div class="stage">
+    <div class="topbar">
+      <div class="tb-left"><div class="dots"><i></i><i></i><i></i></div><span class="tb-ico"></span></div>
+      <div class="tb-right">
+        <span class="usage-pill hl"><span class="ring"></span><span>49%</span></span>
+        <span class="tb-btn">Open <span class="chev">▾</span></span><span class="avatar"></span>
+      </div>
+    </div>
+    <div class="panel-wrap">
+      <div class="cpanel">
+        <div class="pad">
+          <div class="chead">
+            <div class="brand"><span class="bdot"></span> Claude</div>
+            <div class="right"><span class="plan-chip">Max 20×</span><span class="tb-ico gear" title="Settings"></span></div>
+          </div>
+
+          <div class="lrow">
+            <div class="top"><span class="lbl"><span class="sdot"></span> Session</span><span class="rst">resets 4h 44m</span></div>
+            <div class="meter calm"><i style="width:0%"></i></div>
+            <div class="pct">0% used · 100% left</div>
+          </div>
+          <div class="lrow">
+            <div class="top"><span class="lbl"><span class="sdot amber"></span> Weekly</span><span class="rst">resets 5h 14m</span></div>
+            <div class="meter"><i style="width:51%"></i></div>
+            <div class="pct">51% used · 49% left</div>
+          </div>
+          <div class="lrow">
+            <div class="top"><span class="lbl"><span class="sdot"></span> Sonnet · weekly</span><span class="rst">resets 3d 2h</span></div>
+            <div class="meter calm"><i style="width:23%"></i></div>
+            <div class="pct">23% used</div>
+          </div>
+
+          <div class="cdiv"></div>
+          <div class="stat">
+            <div>
+              <div class="stat"><span class="l">Today</span>&nbsp;&nbsp;<span class="v">$55.13 · 63M</span></div>
+              <div class="stat"><span class="l">30 days</span>&nbsp;&nbsp;<span class="v">$8.4k · 11B</span></div>
+            </div>
+            <div class="spark" title="Daily tokens">
+              <i style="height:35%"></i><i style="height:68%"></i><i style="height:45%"></i><i style="height:10%"></i><i style="height:22%"></i><i style="height:26%"></i><i style="height:14%"></i><i style="height:100%"></i><i style="height:18%"></i><i style="height:55%"></i><i style="height:36%"></i><i style="height:31%"></i><i style="height:34%"></i><i style="height:88%"></i><i style="height:66%"></i><i style="height:78%"></i><i style="height:6%"></i>
+            </div>
+          </div>
+
+          <div class="mbar">
+            <span style="width:69.2%;background:#DE7356" title="opus 69%"></span>
+            <span style="width:12.9%;background:#e8a08c" title="sonnet-4.6 13%"></span>
+            <span style="width:11%;background:#f0c4b6" title="sonnet-5 11%"></span>
+            <span style="width:6.9%;background:#9aa4b2" title="others 7%"></span>
+          </div>
+          <div class="mlegend">
+            <span><span class="msw" style="background:#DE7356"></span>opus 69%</span>
+            <span><span class="msw" style="background:#e8a08c"></span>sonnet‑4.6 13%</span>
+            <span><span class="msw" style="background:#f0c4b6"></span>sonnet‑5 11%</span>
+            <span><span class="msw" style="background:#9aa4b2"></span>others 7%</span>
+          </div>
+        </div>
+        <div class="cfoot"><span>● live · updated 2m ago</span><a href="#">Settings</a></div>
+      </div>
+    </div>
+    <div class="cap">Same information as OpenUsage, ~40% shorter: dense limit blocks, day figures as one‑liners with an inline sparkline, and one stacked model bar instead of five rows. In the <code>both</code> preset the Sonnet row and everything below the divider disappear — just two clean limit blocks.</div>
+  </div>
+
+  <div class="kicker" style="margin-top:26px">Mockup C — Settings → Behavior</div>
+  <div class="stage">
+    <div class="sset">
+      <div class="srow">
+        <div class="info"><h4>Claude usage limits</h4><p>Show your Claude session &amp; weekly limits in the top bar.</p></div>
+        <div class="switch" title="on"></div>
+      </div>
+      <div class="srow sub">
+        <div class="info"><h4>What to show</h4><p>Which limits appear in the pill &amp; dropdown.</p></div>
+        <div class="seg"><button>Session</button><button>Weekly</button><button class="on">Both</button><button>Everything</button></div>
+      </div>
+      <div class="srow sub">
+        <div class="info"><h4>Show spend &amp; usage trend</h4><p>Adds Today / 30‑day spend, a sparkline and model split, estimated from local Claude logs.</p></div>
+        <label class="chk"><span class="box off" style="border-color:var(--border)"></span></label>
+      </div>
+    </div>
+    <div class="cap">Modelled on the existing "Show resource monitor" behavior toggle. Off by default; sub‑controls appear only when enabled; every item is registered in the settings search index.</div>
+  </div>
+
+  <h2 id="how-ou">4. How the data is fetched (reverse‑engineered)</h2>
+  <p>OpenUsage runs per‑provider JS plugins; its Claude plugin (<code>~/Library/Application Support/com.sunstory.openusage/plugins/claude/plugin.js</code>) combines two sources:</p>
+  <div class="flow">
+    <span class="box">read OAuth token</span><span class="arr">→</span>
+    <span class="box">refresh if expiring</span><span class="arr">→</span>
+    <span class="box">GET /api/oauth/usage</span><span class="arr">→</span>
+    <span class="box">five_hour / seven_day</span>
+  </div>
+  <ol class="small">
+    <li><b>Source A (live limits):</b> loads Claude Code OAuth creds — macOS Keychain (<code>"Claude Code-credentials"</code>) then file <code>~/.claude/.credentials.json</code>; refreshes near expiry via <code>POST platform.claude.com/v1/oauth/token</code> and writes the rotated token back; then <code>GET api.anthropic.com/api/oauth/usage</code>. Throttled to ≤1 call / 5 min with 429/<code>Retry‑After</code> backoff.</li>
+    <li><b>Source B (analytics):</b> Today/30‑day/trend/model split are computed from local <code>~/.claude/projects/**/*.jsonl</code> priced at API rates — labelled "estimated".</li>
+  </ol>
+
+  <h2 id="api">5. The exact API &amp; data shape</h2>
+<pre><code>GET https://api.anthropic.com/api/oauth/usage
+Authorization: Bearer &lt;claudeAiOauth.accessToken&gt;
+anthropic-beta: oauth-2025-04-20
+User-Agent: claude-code/2.1.69
+Accept: application/json</code></pre>
+<pre><code>{
+  "five_hour":          { "utilization": 0,   "resets_at": "2026-07-04T00:29:59Z" },  // Session
+  "seven_day":          { "utilization": 51,  "resets_at": "2026-07-04T00:59:59Z" },  // Weekly
+  "seven_day_sonnet":   { "utilization": 23,  "resets_at": … },   // "Sonnet"        (everything preset)
+  "seven_day_omelette": { "utilization": …,   "resets_at": … },   // "Claude Design" (everything preset)
+  "extra_usage":        { "is_enabled": false, "used_credits": 0, "monthly_limit": 0 }
+}</code></pre>
+  <p class="small muted"><code>utilization</code> = % used (0–100); UI shows "% left" = <code>100 − utilization</code>; <code>resets_at</code> drives the countdown. Verified against OpenUsage's on‑disk cache captured on this machine (Session + Weekly with matching reset times and 5h/7d periods).</p>
+  <div class="note"><b>Unofficial endpoint.</b> <code>/api/oauth/usage</code> is the private endpoint the Claude Code CLI's <code>/usage</code> uses — not a documented public API. Guard every field, degrade gracefully, never block the top bar on it.</div>
+
+  <h2 id="have">6. What Superset already has</h2>
+  <table>
+    <tr><th>Need</th><th>Already in the repo</th></tr>
+    <tr><td>Claude OAuth token (Keychain + file + refresh)</td><td><code>packages/chat/.../anthropic.ts → getCredentialsFromAnySource()</code> — returns a valid, auto‑refreshed OAuth token; refresh/write‑back delegated to the same mastracode store Claude Code uses (no CLI‑login desync).</td></tr>
+    <tr><td>Top‑bar pill + dropdown pattern</td><td><code>ResourceConsumption</code> in the same slot: trigger <code>Button</code> → <code>Popover</code> → tRPC query on a poll interval.</td></tr>
+    <tr><td>Enable/disable + enum settings</td><td><code>settings.getShowResourceMonitor</code>/<code>set…</code> (boolean toggle for a top‑bar pill) and <code>getFileOpenMode</code>/<code>set…</code> (enum) are exact precedents, incl. <code>settings-search</code> registration.</td></tr>
+    <tr><td>Insertion point</td><td><code>TopBar.tsx</code> right cluster → <b>[new pill]</b> → <code>V2WorkspaceOpenInButton</code>/<code>OpenInMenuButton</code> ("Open").</td></tr>
+    <tr><td>UI primitives</td><td><code>@superset/ui</code>: <code>popover · progress · switch · select · tooltip · chart</code> (recharts <code>2.15.4</code>). <b>No new deps.</b></td></tr>
+  </table>
+
+  <h2 id="arch">7. Architecture</h2>
+  <div class="flow">
+    <span class="box">getCredentialsFromAnySource()</span><span class="arr">→</span>
+    <span class="box">ClaudeUsageService (main)</span><span class="arr">→</span>
+    <span class="box">tRPC claudeUsage.get</span><span class="arr">→</span>
+    <span class="box">useQuery(5m)</span><span class="arr">→</span>
+    <span class="box">&lt;ClaudeUsage mode/&gt;</span>
+  </div>
+  <ul class="small">
+    <li><b>Main service:</b> creds → <code>fetch</code> <code>/api/oauth/usage</code> → in‑memory cache + ≥5‑min interval + 429 backoff (ported from the plugin) → typed <code>ClaudeUsageSnapshot</code>. Returns <code>{status:"signed-out"}</code> when no creds.</li>
+    <li><b>Settings:</b> add <code>getShowClaudeUsage/set…</code>, <code>getClaudeUsageMode/set…</code>, <code>getClaudeUsageShowAnalytics/set…</code> to the settings router — cloned from <code>getShowResourceMonitor</code>/<code>getFileOpenMode</code>.</li>
+    <li><b>Renderer:</b> <code>&lt;ClaudeUsage/&gt;</code> reads the three settings; if disabled → renders nothing. Otherwise pill + <code>Popover</code>, <code>claudeUsage.get.useQuery({}, {refetchInterval: 5·60·1000})</code>, a 1 s countdown ticker, preset‑filtered rows, recharts sparkline/model bar when analytics is on.</li>
+  </ul>
+
+  <h2 id="files">8. File‑by‑file change list</h2>
+  <table>
+    <tr><th>File</th><th>Change</th><th>Kind</th></tr>
+    <tr><td><code>src/main/services/claude-usage/claudeUsageService.ts</code> (+ <code>types.ts</code>, <code>*.test.ts</code>)</td><td>Creds → fetch → cache/backoff → map; unit tests for mapping / "% left" / reset math / 429.</td><td><span class="pill ok small">new</span></td></tr>
+    <tr><td><code>src/main/services/claude-usage/localAnalytics.ts</code></td><td>Parse <code>~/.claude/projects/**/*.jsonl</code>, price at API rates (Source B).</td><td><span class="pill warn small">new · P2</span></td></tr>
+    <tr><td><code>src/lib/trpc/routers/claude-usage.ts</code> + register in <code>routers/index.ts</code></td><td>New router: <code>get</code> (+ <code>analytics</code>).</td><td><span class="pill ok small">new</span> +<span class="pill info small">1‑line edit</span></td></tr>
+    <tr><td><code>src/lib/trpc/routers/settings/index.ts</code></td><td>3 getter/setter pairs (show / mode / analytics), cloning <code>showResourceMonitor</code> + <code>fileOpenMode</code>.</td><td><span class="pill info small">edit</span></td></tr>
+    <tr><td><code>packages/local-db/src/schema/schema.ts</code></td><td>3 columns on <code>settings</code> (<code>showClaudeUsage</code>, <code>claudeUsageMode</code>, <code>claudeUsageShowAnalytics</code>) — <b>additive &amp; nullable</b>. <span class="faint">Avoidable via <code>appState</code> JSON — see §10.</span></td><td><span class="pill warn small">edit + migration*</span></td></tr>
+    <tr><td><code>.../settings/behavior/.../BehaviorSettings.tsx</code> + <code>settings-search.ts</code></td><td>Switch + segmented preset + analytics checkbox; register 3 search IDs.</td><td><span class="pill info small">edit</span></td></tr>
+    <tr><td><code>.../TopBar/components/ClaudeUsage/*</code></td><td>Pill + compact <code>Popover</code>, sub‑components, hook, tests.</td><td><span class="pill ok small">new</span></td></tr>
+    <tr><td><code>.../TopBar/TopBar.tsx</code></td><td>Render <code>&lt;ClaudeUsage/&gt;</code> before the Open button (~1 line).</td><td><span class="pill info small">edit</span></td></tr>
+  </table>
+
+  <h2 id="phases">9. Phasing &amp; effort</h2>
+  <div class="grid cols-2">
+    <div class="card"><h3>Phase 1 — limits + settings <span class="pill ok small">~1 day</span></h3><p class="small">Service + router + settings (toggle + preset) + pill + compact dropdown with Session/Weekly (+ sub‑limits in "everything"). Your primary ask, authoritative &amp; controllable.</p></div>
+    <div class="card"><h3>Phase 2 — analytics <span class="pill warn small">+0.5–1 day</span></h3><p class="small">Local‑log parser → Today/30‑day one‑liners, sparkline, stacked model bar, behind the analytics checkbox. Independent of Phase 1.</p></div>
+  </div>
+  <div class="good"><b>Optional 2‑hr spike:</b> render the dropdown from OpenUsage's own <code>usage-api-cache.json</code> to validate the compact layout before writing the native fetch. Throwaway; the native path in Phase 1 is the real solution.</div>
+
+  <h2 id="nondestruct">10. Non‑destructive guarantees</h2>
+  <ul>
+    <li><b>Off by default, additive only.</b> New files + a few small edits; no existing component behavior changes; the pill doesn't even render until you opt in.</li>
+    <li><b>Migration is optional &amp; safe.</b> Following the <code>showResourceMonitor</code> precedent adds <b>3 nullable columns</b> to the local‑db <code>settings</code> table via one auto‑applied Drizzle migration — additive, existing rows untouched. <b>To keep your zero‑migration workflow, we instead store these 3 flags in the schemaless <code>appState</code> JSON (<code>~/.superset/app-state.json</code>) — recommended, needs no migration.</b></li>
+    <li><b>No new dependencies</b> (reuses recharts + existing primitives + existing credential resolver).</li>
+    <li><b>Can't desync your Claude CLI login</b> — refresh/write‑back is delegated to the shared mastracode auth store; one read‑only GET per ≤5 min, exactly like OpenUsage already does.</li>
+    <li><b>Fails invisibly</b> — no creds / offline / API error → pill hides or shows "—"; never blocks the top bar.</li>
+  </ul>
+
+  <h2 id="risks">11. Risks &amp; mitigations</h2>
+  <table>
+    <tr><th>Risk</th><th>Likelihood</th><th>Mitigation</th></tr>
+    <tr><td>Unofficial <code>/api/oauth/usage</code> shape changes</td><td>Low‑Med</td><td>Guard every field; render only what parses; pill hides on total failure. One mapper file.</td></tr>
+    <tr><td>Rate‑limited (429)</td><td>Low</td><td>≥5‑min interval, honor <code>Retry‑After</code>, serve cache.</td></tr>
+    <tr><td>Token rotation desyncs CLI login</td><td>Low</td><td>Delegate refresh/write‑back to shared mastracode store; refresh only when actually expired.</td></tr>
+    <tr><td>Keychain read prompt</td><td>Low</td><td>Config‑file path tried first (prompt‑free); keychain read reuses the app's existing <code>security</code>‑based reader.</td></tr>
+  </table>
+
+  <h2 id="open">12. Open questions</h2>
+  <ol>
+    <li><b>Settings persistence:</b> schemaless <code>appState</code> (zero migration — recommended) or the local‑db <code>settings</code> table (matches <code>showResourceMonitor</code>, one safe additive migration)?</li>
+    <li><b>Default preset</b> when first enabled: <code>both</code> (assumed) or <code>session</code>?</li>
+    <li><b>Pill content:</b> ring + "%" (assumed), or ring only / tiny status dot?</li>
+    <li><b>Settings home:</b> under <b>Behavior</b> (next to resource monitor, assumed) or its own <b>Claude</b>/<b>Integrations</b> section?</li>
+  </ol>
+
+  <hr>
+  <p class="small faint">Reverse‑engineered on this machine from <code>OpenUsage.app</code> (<code>com.sunstory.openusage</code>) <code>claude/plugin.js · plugin.json · usage-api-cache.json</code>, and grounded in Superset <code>anthropic.ts · TopBar.tsx · ResourceConsumption · settings router · settings-search · @superset/ui</code>. Dropdown numbers are illustrative (from your screenshot). This document is a plan only — it changes nothing in your app or credentials.</p>
+
+</div>
+</body>
+</html>

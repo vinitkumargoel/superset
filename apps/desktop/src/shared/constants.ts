@@ -53,6 +53,18 @@ export const DEFAULT_SHOW_RESOURCE_MONITOR = true;
 export const DEFAULT_OPEN_LINKS_IN_APP = false;
 export const DEFAULT_EXPOSE_HOST_SERVICE_VIA_RELAY = false;
 
+// Claude usage indicator (top-bar pill + dropdown). Opt-in; off by default.
+export const CLAUDE_USAGE_MODES = [
+	"session",
+	"weekly",
+	"both",
+	"everything",
+] as const;
+export type ClaudeUsageMode = (typeof CLAUDE_USAGE_MODES)[number];
+export const DEFAULT_SHOW_CLAUDE_USAGE = false;
+export const DEFAULT_CLAUDE_USAGE_MODE: ClaudeUsageMode = "both";
+export const DEFAULT_CLAUDE_USAGE_SHOW_ANALYTICS = false;
+
 // External links (documentation, help resources, etc.)
 export const EXTERNAL_LINKS = {
 	SETUP_TEARDOWN_SCRIPTS: `${process.env.NEXT_PUBLIC_DOCS_URL}/setup-teardown-scripts`,

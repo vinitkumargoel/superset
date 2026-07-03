@@ -37,15 +37,21 @@ import { app } from "electron";
 import { env } from "main/env.main";
 import { exitImmediately } from "main/index";
 import { setupSingleAgent } from "main/lib/agent-setup";
+import { appState } from "main/lib/app-state";
 import { hasCustomRingtone } from "main/lib/custom-ringtones";
 import { getHostServiceCoordinator } from "main/lib/host-service-coordinator";
 import { localDb } from "main/lib/local-db";
 import {
+	CLAUDE_USAGE_MODES,
+	type ClaudeUsageMode,
 	DEFAULT_AUTO_APPLY_DEFAULT_PRESET,
+	DEFAULT_CLAUDE_USAGE_MODE,
+	DEFAULT_CLAUDE_USAGE_SHOW_ANALYTICS,
 	DEFAULT_CONFIRM_ON_QUIT,
 	DEFAULT_EXPOSE_HOST_SERVICE_VIA_RELAY,
 	DEFAULT_FILE_OPEN_MODE,
 	DEFAULT_OPEN_LINKS_IN_APP,
+	DEFAULT_SHOW_CLAUDE_USAGE,
 	DEFAULT_SHOW_PRESETS_BAR,
 	DEFAULT_SHOW_RESOURCE_MONITOR,
 	DEFAULT_TERMINAL_LINK_BEHAVIOR,
@@ -937,6 +943,59 @@ export const createSettingsRouter = () => {
 					})
 					.run();
 
+				return { success: true };
+			}),
+
+		// --- Claude usage indicator ---
+		// Persisted in the schemaless lowdb `appState` (~/.superset/app-state.json)
+		// rather than the typed local-db `settings` table, so the feature needs
+		// no DB migration and stays compatible with older app builds sharing the
+		// same home dir.
+		getShowClaudeUsage: publicProcedure.query(() => {
+			return appState.data.claudeUsage?.show ?? DEFAULT_SHOW_CLAUDE_USAGE;
+		}),
+
+		setShowClaudeUsage: publicProcedure
+			.input(z.object({ enabled: z.boolean() }))
+			.mutation(async ({ input }) => {
+				appState.data.claudeUsage = {
+					...appState.data.claudeUsage,
+					show: input.enabled,
+				};
+				await appState.write();
+				return { success: true };
+			}),
+
+		getClaudeUsageMode: publicProcedure.query((): ClaudeUsageMode => {
+			return appState.data.claudeUsage?.mode ?? DEFAULT_CLAUDE_USAGE_MODE;
+		}),
+
+		setClaudeUsageMode: publicProcedure
+			.input(z.object({ mode: z.enum(CLAUDE_USAGE_MODES) }))
+			.mutation(async ({ input }) => {
+				appState.data.claudeUsage = {
+					...appState.data.claudeUsage,
+					mode: input.mode,
+				};
+				await appState.write();
+				return { success: true };
+			}),
+
+		getClaudeUsageShowAnalytics: publicProcedure.query(() => {
+			return (
+				appState.data.claudeUsage?.showAnalytics ??
+				DEFAULT_CLAUDE_USAGE_SHOW_ANALYTICS
+			);
+		}),
+
+		setClaudeUsageShowAnalytics: publicProcedure
+			.input(z.object({ enabled: z.boolean() }))
+			.mutation(async ({ input }) => {
+				appState.data.claudeUsage = {
+					...appState.data.claudeUsage,
+					showAnalytics: input.enabled,
+				};
+				await appState.write();
 				return { success: true };
 			}),
 

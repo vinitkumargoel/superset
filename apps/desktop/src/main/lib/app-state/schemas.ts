@@ -1,6 +1,12 @@
 /**
  * UI state schemas (persisted from renderer zustand stores)
  */
+import {
+	type ClaudeUsageMode,
+	DEFAULT_CLAUDE_USAGE_MODE,
+	DEFAULT_CLAUDE_USAGE_SHOW_ANALYTICS,
+	DEFAULT_SHOW_CLAUDE_USAGE,
+} from "shared/constants";
 import type { BaseTabsState } from "shared/tabs-types";
 import type { Theme } from "shared/themes";
 
@@ -14,6 +20,18 @@ export interface ThemeState {
 	systemDarkThemeId?: string;
 }
 
+/**
+ * Claude usage indicator preferences.
+ * Persisted here (schemaless lowdb) rather than the typed local-db `settings`
+ * table so the feature needs no DB migration and stays backward-compatible
+ * with older app builds sharing the same ~/.superset home dir.
+ */
+export interface ClaudeUsageSettingsState {
+	show: boolean;
+	mode: ClaudeUsageMode;
+	showAnalytics: boolean;
+}
+
 /** Legacy hotkeys state shape (kept for reading old app-state.json during migration) */
 interface LegacyHotkeysState {
 	version: number;
@@ -24,6 +42,7 @@ export interface AppState {
 	tabsState: BaseTabsState;
 	themeState: ThemeState;
 	hotkeysState: LegacyHotkeysState;
+	claudeUsage: ClaudeUsageSettingsState;
 }
 
 export const defaultAppState: AppState = {
@@ -43,5 +62,10 @@ export const defaultAppState: AppState = {
 	hotkeysState: {
 		version: 1,
 		byPlatform: { darwin: {}, win32: {}, linux: {} },
+	},
+	claudeUsage: {
+		show: DEFAULT_SHOW_CLAUDE_USAGE,
+		mode: DEFAULT_CLAUDE_USAGE_MODE,
+		showAnalytics: DEFAULT_CLAUDE_USAGE_SHOW_ANALYTICS,
 	},
 };
